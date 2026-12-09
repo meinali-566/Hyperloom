@@ -174,10 +174,9 @@ class ClaudeOneShotClient:
             claude_sdk_env_options(model=model, env=self.env, component=self.component, operation=self.operation)
         )
         if max_tokens:
-            # claude_sdk_env_options returns {} when no provider signal is set; fall back to the caller's environment
-            # so the cap is the only addition.
-            base = kwargs.get("env") or (self.env if self.env is not None else os.environ)
-            child_env = dict(base)
+            # claude_sdk_env_options returns no env, or only the telemetry settings, when no provider signal is set;
+            # start from the caller's environment so the cap, and those settings, are the only additions.
+            child_env = {**(self.env if self.env is not None else os.environ), **(kwargs.get("env") or {})}
             child_env[OUTPUT_TOKEN_CAP_ENV] = str(int(max_tokens))
             kwargs["env"] = child_env
         kwargs.update(

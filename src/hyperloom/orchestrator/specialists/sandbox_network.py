@@ -283,6 +283,10 @@ def _bedrock_urls(env: Mapping[str, str]) -> Iterator[str]:
     yield _AWS_GLOBAL_STS
 
 
+#: The variables Claude Code reads its OTLP collector from.
+_TELEMETRY_ENDPOINTS = ("OTEL_EXPORTER_OTLP_ENDPOINT", "BETA_TRACING_ENDPOINT")
+
+
 def _launch_urls(cmd: Sequence[str], env: Mapping[str, str], mcp_config: str | None) -> Iterator[str]:
     """Every LLM endpoint and MCP server the launch names: the base URLs its command line sets (codex's
     ``-c model_providers.<name>.base_url=...``; never other text there, a prompt say), its ``*_BASE_URL`` variables
@@ -297,6 +301,11 @@ def _launch_urls(cmd: Sequence[str], env: Mapping[str, str], mcp_config: str | N
             yield default
     if is_truthy(env.get(_BEDROCK)):
         yield from _bedrock_urls(env)
+    # Where Claude Code sends its own telemetry. The launch names one only when HYPERLOOM_OTLP_ENDPOINT is set
+    # (hyperloom_common.llm.claude_telemetry); without this a sandboxed specialist's spans never leave its network.
+    for name in _TELEMETRY_ENDPOINTS:
+        if env.get(name):
+            yield env[name]
     yield from _mcp_urls(mcp_config)
     options = _options(cmd)
     if _MCP_FLAG in options[:-1]:
@@ -305,7 +314,8 @@ def _launch_urls(cmd: Sequence[str], env: Mapping[str, str], mcp_config: str | N
 
 def specialist_reach(cmd: Sequence[str], env: Mapping[str, str], mcp_config: str | None) -> Reach:
     """What a specialist launched as ``cmd`` with ``env`` and the operator's ``mcp_config`` reaches from its own
-    network: the LLM endpoints and MCP servers its launch names (:func:`_launch_urls`), and nothing else."""
+    network: the LLM endpoints and MCP servers its launch names, the telemetry collector when one is configured
+    (:func:`_launch_urls`), and nothing else."""
     loopback: dict[int, str] = {}
     remote: set[tuple[str, int]] = set()
     plain: set[tuple[str, int]] = set()

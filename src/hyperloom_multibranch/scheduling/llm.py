@@ -24,6 +24,7 @@ from hyperloom_common.llm.llm_config import (
     get_async_openai_client,
 )
 from hyperloom_common.llm.token_usage import openai_usage_counts
+from hyperloom_multibranch import otlp_session
 from hyperloom_multibranch.contracts.llm import STOPPED_AT_MAX_TOKENS, Completion, CompletionFailed, CompletionReply
 from hyperloom_multibranch.contracts.llm_prices import TokenCounts, price_of
 from hyperloom_multibranch.contracts.blackboard.interfaces import UsageSink
@@ -184,9 +185,11 @@ def completion(
     """A :data:`Completion` over the protocol ``call`` names, as :func:`anthropic_completion` or
     :func:`chat_completion` makes it."""
 
-    return _BY_PROTOCOL[call.protocol](
+    complete = _BY_PROTOCOL[call.protocol](
         call, component=component, operation=operation, read_seconds=read_seconds, max_tokens=max_tokens
     )
+    # The same calls, each sent as a span while the session is being sent as an OTLP trace.
+    return otlp_session.traced_completion(complete, operation=operation, model=call.model)
 
 
 __all__ = [

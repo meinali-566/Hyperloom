@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from hyperloom.common.outside_facts.rule_pack import rule_pack_identity
 from hyperloom.measure.compile import LocalBlobStore
 from hyperloom.measure.runner.native.server_options import inventory_path, read_inventory
+from hyperloom_multibranch import otlp_session
 from hyperloom_multibranch.contracts.fork import ShareRequest
 from hyperloom_multibranch.contracts.blackboard import INTEGRATION_BRANCH, Role, Writer
 from hyperloom_multibranch.contracts.blackboard.records import LineageEvent, ManifestFingerprint
@@ -447,6 +448,7 @@ class Session:
             longest,
             deadline_unix,
         )
+        trace = self._open_trace(sweep=True)
         self._signals.install()
         try:
             await self._toolbox.start()
@@ -455,7 +457,10 @@ class Session:
             return await sweep.run(self._signals.wait())
         finally:
             self._signals.uninstall()
-            await self._stopper.release(TOOLBOX_CLOSE_SECONDS)
+            try:
+                await self._stopper.release(TOOLBOX_CLOSE_SECONDS)
+            finally:
+                otlp_session.close_session(trace)
 
     async def resume(
         self, ended: SessionStopReason, deadline: ResumeDeadline, explore_cap: ExploreCap | None = None
@@ -508,6 +513,7 @@ class Session:
         """Run ``work``, then CLOSE whatever became of it; ``ending`` is how the session ends when ``work`` raises
         instead of reporting an outcome of its own."""
 
+        trace = self._open_trace()
         self._signals.install()
         try:
             ending = await self._until_stopped(work, budget, hard_stop)
@@ -519,7 +525,24 @@ class Session:
                 ending = await self._close(ending, hard_stop)
             finally:
                 self._signals.uninstall()
+                otlp_session.close_session(trace, ending)
         return ending
+
+    def _open_trace(self, *, sweep: bool = False) -> otlp_session.SessionTrace | None:
+        """Send this run over the session as an OTLP trace; ``None``, and nothing sent, unless an endpoint is
+        configured (:mod:`~hyperloom_multibranch.otlp_session`). The ``sweep`` of a closed session adds its own phase
+        to that session's trace and sends no root span."""
+
+        layout = self._layout
+        return otlp_session.open_session(
+            layout.session_id,
+            self._settings.workload,
+            clock=self._clock.now,
+            root=not sweep,
+            first_stage=otlp_session.STAGE_SWEEP if sweep else "",
+            manifest=layout.manifest,
+            report=layout.report_markdown,
+        )
 
     async def _until_stopped(
         self, work: Awaitable[SessionOutcome], budget: SessionBudget, hard_stop: HardStop

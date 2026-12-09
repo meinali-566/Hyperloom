@@ -110,6 +110,7 @@ from hyperloom_multibranch.specialist.following import (
     reroot_requested,
 )
 from hyperloom_multibranch.specialist.judging import NOTICE, left_unjudged
+from hyperloom_multibranch import otlp_session
 from hyperloom_multibranch.specialist.llm_usage import launch_cost, launch_usage, tokens_beyond
 from hyperloom_multibranch.specialist.prompts import (
     IntegrationHeads,
@@ -441,12 +442,17 @@ class AgentSession:
         """Run ``launch``'s CLI to its end; ``None`` when the session was stopped meanwhile."""
         await asyncio.to_thread(self._write_cli, launch.cli)
         spec = await asyncio.to_thread(self._spec, grant, launch)
+        # Empty, and its end a no-op, unless the session is being sent as an OTLP trace: then the CLI exports its own
+        # telemetry under this launch's span.
+        traced = otlp_session.agent_run(self._start.branch, launch.cli.session_id, resumed=launch.resumed)
+        spec = replace(spec, env={**spec.env, **traced.env})
         clock, started = self._setup.clock, self._setup.clock()
         self._recorded, self._launch_resumed = {}, launch.resumed
         turns = launch.turns = TurnLog(self._place.workspace / PROCESS_LOG_NAME)
         handle = self._handle = await self._setup.runner.launch(spec)
         self._adopt(handle, spec.argv)
         status = await self._converse(handle, launch)
+        traced.end(status.state, status.returncode, status.timed_out)
         if self._handle is not handle:
             return None
         self._handle = None

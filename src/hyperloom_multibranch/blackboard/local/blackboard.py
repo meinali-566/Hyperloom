@@ -118,6 +118,7 @@ from hyperloom_multibranch.contracts.blackboard.vocab import (
     Role,
     UsageSource,
 )
+from hyperloom_multibranch import otlp_session
 from hyperloom_multibranch.blackboard import codec
 from hyperloom_multibranch.blackboard.local import feeds, views
 from hyperloom_multibranch.blackboard.local.agent_manifest import SOURCE_FIELD, sanitized_manifest
@@ -536,7 +537,9 @@ class LocalBlackboard(
             )
 
         with self._lock:
-            return self._segment.append(build)
+            entry = self._segment.append(build)
+        otlp_session.on_entry(entry)  # does nothing unless the session is being sent as an OTLP trace
+        return entry
 
     def _claims(self, state: BlackboardState, now: float) -> list[Claim]:
         """The claims in force as their holders see them at ``now``, the tests they carry read from ``state``."""

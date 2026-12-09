@@ -18,6 +18,7 @@ from pathlib import Path
 
 from hyperloom_common.io import append_shared_jsonl
 from hyperloom_common.jsonio import read_jsonl
+from hyperloom_multibranch import otlp_session
 from hyperloom_multibranch.blackboard.codec import encode
 from hyperloom_multibranch.scheduling.clock import Clock
 
@@ -56,10 +57,13 @@ class DecisionLog:
         self._clock = clock
 
     def record(self, decision: Decision) -> None:
+        at = self._clock.now()
+        # Does nothing unless the session is being sent as an OTLP trace.
+        otlp_session.on_decision(decision.kind, decision.reason, decision.branch, decision.detail, at)
         append_shared_jsonl(
             self._path,
             {
-                "at": self._clock.now(),
+                "at": at,
                 "kind": decision.kind.value,
                 "reason": decision.reason,
                 "branch": decision.branch,

@@ -17,6 +17,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlsplit
 
 from hyperloom_common.env import is_truthy
+from hyperloom_common.llm.claude_telemetry import claude_telemetry_env
 from hyperloom_common.llm.llm_attribution import call_headers as _attribution_headers
 from hyperloom_common.llm.llm_attribution import gateway_selected as _gateway_selected
 from hyperloom_common.llm.llm_attribution import inject_env as _inject_attribution_env
@@ -609,8 +610,16 @@ def claude_sdk_env_options(
 ) -> dict[str, object]:
     """Return Claude SDK options that isolate a run from global Claude config."""
     source = dict(env if env is not None else os.environ)
+    # Empty unless HYPERLOOM_OTLP_ENDPOINT is set: Claude Code's own OTLP export, under the step that starts it.
+    telemetry = claude_telemetry_env(
+        component=component,
+        operation=operation,
+        task=str(attribution.get("task") or ""),
+        env=source,
+    )
     if not any((source.get(key) or "").strip() for key in CLAUDE_GATEWAY_SIGNAL_KEYS):
-        return {}
+        # options.env is merged over the inherited environment, so a telemetry-only dict changes nothing else.
+        return {"env": telemetry} if telemetry else {}
 
     source = with_synthesized_anthropic_keys(source)
     # Claude/Anthropic side reads only ANTHROPIC_CUSTOM_HEADERS.
@@ -625,6 +634,7 @@ def claude_sdk_env_options(
         source.setdefault("ANTHROPIC_SMALL_FAST_MODEL", model)
     if component:
         _inject_attribution_env(source, component=component, operation=operation, **attribution)
+    source.update(telemetry)
     return {"env": source, "setting_sources": []}
 
 
