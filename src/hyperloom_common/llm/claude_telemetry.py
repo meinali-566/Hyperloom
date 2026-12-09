@@ -27,6 +27,9 @@ ENV_OTLP_PROTOCOL = "HYPERLOOM_OTLP_PROTOCOL"
 ENV_OTLP_CONTENT = "HYPERLOOM_OTLP_CONTENT"
 #: Extra ``key=value,key=value`` resource attributes for every child (a session id, a run label).
 ENV_OTLP_RESOURCE_ATTRIBUTES = "HYPERLOOM_OTLP_RESOURCE_ATTRIBUTES"
+#: Request headers the endpoint asks for, ``name=value,name=value`` (``Authorization=Bearer <token>``). A secret:
+#: it is handed to the children that export and is never logged.
+ENV_OTLP_HEADERS = "HYPERLOOM_OTLP_HEADERS"
 
 TRACEPARENT_ENV = "TRACEPARENT"
 _OTEL_RESOURCE_ATTRIBUTES = "OTEL_RESOURCE_ATTRIBUTES"
@@ -40,12 +43,14 @@ _provider: Callable[[], str | None] | None = None
 __all__ = [
     "ENV_OTLP_CONTENT",
     "ENV_OTLP_ENDPOINT",
+    "ENV_OTLP_HEADERS",
     "ENV_OTLP_PROTOCOL",
     "ENV_OTLP_RESOURCE_ATTRIBUTES",
     "TRACEPARENT_ENV",
     "claude_telemetry_env",
     "current_traceparent",
     "format_traceparent",
+    "otlp_headers",
     "set_traceparent_provider",
     "telemetry_endpoint",
     "traceparent_scope",
@@ -106,6 +111,21 @@ def telemetry_endpoint(env: Mapping[str, str] | None = None) -> str:
     return (source.get(ENV_OTLP_ENDPOINT) or "").strip()
 
 
+def otlp_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The request headers ``HYPERLOOM_OTLP_HEADERS`` names, for the endpoint; empty when it names none.
+
+    The format is the one ``OTEL_EXPORTER_OTLP_HEADERS`` has: pairs separated by commas, name and value by the first
+    ``=``. A pair without a name or a value is skipped.
+    """
+    source = env if env is not None else os.environ
+    headers: dict[str, str] = {}
+    for item in (source.get(ENV_OTLP_HEADERS) or "").split(","):
+        name, sep, value = item.partition("=")
+        if sep and name.strip() and value.strip():
+            headers[name.strip()] = value.strip()
+    return headers
+
+
 def _resource_attributes(source: Mapping[str, str], own: Mapping[str, str]) -> str:
     """``OTEL_RESOURCE_ATTRIBUTES`` for a child: what the environment already carries, then the extras, then ours."""
     parts = [
@@ -147,6 +167,8 @@ def claude_telemetry_env(
         "OTEL_EXPORTER_OTLP_PROTOCOL": (source.get(ENV_OTLP_PROTOCOL) or "").strip() or _DEFAULT_PROTOCOL,
         "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
     }
+    if headers := (source.get(ENV_OTLP_HEADERS) or "").strip():
+        out["OTEL_EXPORTER_OTLP_HEADERS"] = headers
     own = {
         "hyperloom.component": component,
         "hyperloom.operation": operation,

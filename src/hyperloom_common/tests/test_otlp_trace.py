@@ -16,6 +16,7 @@ import pytest
 from hyperloom_common import otlp_trace
 from hyperloom_common.llm.claude_telemetry import (
     ENV_OTLP_ENDPOINT,
+    ENV_OTLP_HEADERS,
     current_traceparent,
     format_traceparent,
     traceparent_scope,
@@ -178,3 +179,29 @@ def test_ids_are_stable_and_well_formed() -> None:
     assert len(otlp_trace.span_id_for("x")) == 16
     assert len(otlp_trace.trace_id_for("session")) == 32
     assert len(otlp_trace.new_span_id()) == 16
+
+
+def test_the_headers_the_endpoint_asks_for_go_with_every_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[Any] = []
+
+    class _Reply:
+        def __enter__(self) -> "_Reply":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def keep(request: Any, timeout: float = 0.0) -> _Reply:
+        sent.append(request)
+        return _Reply()
+
+    monkeypatch.setenv(ENV_OTLP_ENDPOINT, "https://collector.example/otlp")
+    monkeypatch.setenv(ENV_OTLP_HEADERS, "Authorization=Bearer t0ken, X-Scope = eval ,broken")
+    monkeypatch.setattr(otlp_trace.urllib.request, "urlopen", keep)
+    otlp_trace.emit_span("step", trace_id=_TRACE, span_id="b" * 16, parent_id=None, start=1.0, end=2.0)
+    assert otlp_trace.flush(10.0)
+
+    [request] = sent
+    assert request.full_url == "https://collector.example/otlp/v1/traces"
+    assert request.get_header("Authorization") == "Bearer t0ken" and request.get_header("X-scope") == "eval"
+    assert request.get_header("Content-type") == "application/json"

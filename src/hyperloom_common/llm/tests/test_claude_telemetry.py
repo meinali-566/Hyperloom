@@ -10,11 +10,13 @@ import pytest
 from hyperloom_common.llm.claude_telemetry import (
     ENV_OTLP_CONTENT,
     ENV_OTLP_ENDPOINT,
+    ENV_OTLP_HEADERS,
     ENV_OTLP_PROTOCOL,
     ENV_OTLP_RESOURCE_ATTRIBUTES,
     claude_telemetry_env,
     current_traceparent,
     format_traceparent,
+    otlp_headers,
     traceparent_scope,
 )
 from hyperloom_common.llm.llm_config import claude_sdk_env_options
@@ -44,6 +46,18 @@ def test_the_endpoint_switches_all_three_signals_on() -> None:
     # No parent is known and none is invented; the session's text stays out unless asked for.
     assert "TRACEPARENT" not in env
     assert "OTEL_LOG_USER_PROMPTS" not in env
+
+
+def test_the_endpoint_s_headers_are_handed_to_the_child_as_they_were_given() -> None:
+    given = "Authorization=Bearer t0ken,X-Scope=eval"
+    env = claude_telemetry_env(component="specialist", env={ENV_OTLP_ENDPOINT: _ENDPOINT, ENV_OTLP_HEADERS: given})
+
+    assert env["OTEL_EXPORTER_OTLP_HEADERS"] == given
+    assert otlp_headers({ENV_OTLP_HEADERS: given}) == {"Authorization": "Bearer t0ken", "X-Scope": "eval"}
+    assert "OTEL_EXPORTER_OTLP_HEADERS" not in claude_telemetry_env(
+        component="specialist", env={ENV_OTLP_ENDPOINT: _ENDPOINT}
+    )
+    assert otlp_headers({}) == {} and otlp_headers({ENV_OTLP_HEADERS: "no-value=,=no-name, "}) == {}
 
 
 def test_resource_attributes_keep_what_is_set_and_encode_ours() -> None:

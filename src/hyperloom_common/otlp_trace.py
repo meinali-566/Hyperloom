@@ -35,6 +35,7 @@ from hyperloom_common.llm.claude_telemetry import (
     TRACEPARENT_ENV,
     current_traceparent,
     format_traceparent,
+    otlp_headers,
     traceparent_scope,
 )
 
@@ -218,7 +219,7 @@ class _Emitter:
         request = urllib.request.Request(
             f"{endpoint}/v1/traces",
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **otlp_headers(os.environ)},
         )
         try:
             with urllib.request.urlopen(request, timeout=_POST_TIMEOUT_SEC):
