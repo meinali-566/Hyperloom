@@ -168,6 +168,26 @@ def test_the_wake_and_nudge_messages_say_what_arrived_or_that_nothing_did():
     assert "decides when your branch stops" not in nudge
 
 
+def test_a_nudge_near_the_branch_s_deadline_says_what_to_do_when_no_test_fits():
+    plain = prompts.nudge_message(profiled=True)
+
+    near = prompts.nudge_message(profiled=True, seconds_left=9.4 * 60)
+    assert near.startswith("Your branch's exploration ends in about 9 min")
+    assert "refused or withdrawn as test_after_deadline" in near and "submit and resubmit nothing" in near
+    assert near.endswith(plain)  # a branch a test still fits in is nudged as before
+    assert prompts.nudge_message(profiled=True, seconds_left=20.0).startswith(
+        "Your branch's exploration ends in about 1 min"
+    )
+
+    # Past the deadline every test is refused: the nudge asks for none, and names no work that ends in one.
+    for past in (0.0, -75.0):
+        ended = prompts.nudge_message(profiled=True, seconds_left=past)
+        assert "your branch's exploration has ended" in ended and "submit and resubmit nothing" in ended
+        assert "and test it" not in ended and "Turns that end with nothing to test stop your branch" not in ended
+
+    assert prompts.nudge_message(profiled=True, seconds_left=None) == plain
+
+
 def test_a_wake_after_the_integration_head_moved_carries_what_it_holds():
     item = InboxItem(InboxKind.RESULT, "s1", "r7", "r7 has its result", 0.0)
 

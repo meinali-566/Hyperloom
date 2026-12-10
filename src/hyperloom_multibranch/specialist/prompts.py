@@ -110,6 +110,17 @@ comes only when the integration head moves, and no one hands your branch a new d
 your head and act now. {act} If your \
 direction is done on this head, choose another. If no candidate clears the bar, buy the \
 number first: {measure} Turns that end with nothing to test stop your branch."""
+# What a nudge opens with on a branch near its deadline: without it the nudge asks for a test the toolbox refuses, and
+# a specialist that had rightly wrapped up submits the refused test again.
+_NUDGE_DEADLINE = """\
+Your branch's exploration ends in about {minutes} min; a test that would end after that is refused or withdrawn as \
+test_after_deadline. If no test you could submit now ends by then, the rest of this message does not apply: submit \
+and resubmit nothing, write what a later branch should know to your branch log and your learnings, and end your \
+turn. What your branch committed stays: ending your turn then loses nothing."""
+_NUDGE_ENDED = """\
+Your turn ended with no test of yours running, and your branch's exploration has ended: a test submitted now is \
+refused as test_after_deadline, so submit and resubmit nothing. Write what a later branch should know to your branch \
+log and your learnings if you have not, and end your turn."""
 
 
 @dataclass(frozen=True)
@@ -964,10 +975,19 @@ def wait_wake_message(tests: Sequence[str], profiles: Sequence[str]) -> str:
     return _WAIT_WAKE.format(running="; ".join(running))
 
 
-def nudge_message(*, profiled: bool) -> str:
+def nudge_message(*, profiled: bool, seconds_left: float | None = None) -> str:
     """The message to a specialist whose turn ended with nothing of its own running and nothing new arrived;
-    ``profiled`` says whether its server runs under a profiler, whose ranking the message then sends it to."""
-    return _NUDGE.format(**asdict(_NUDGE_PROFILED if profiled else _NUDGE_UNPROFILED))
+    ``profiled`` says whether its server runs under a profiler, whose ranking the message then sends it to.
+
+    ``seconds_left`` is how long the branch's exploration still runs, ``None`` for a branch with no deadline. Near
+    the deadline no test fits any more, and the message says what to do then instead of asking for a test; past it,
+    it asks for none."""
+    nudge = _NUDGE.format(**asdict(_NUDGE_PROFILED if profiled else _NUDGE_UNPROFILED))
+    if seconds_left is None:
+        return nudge
+    if seconds_left <= 0:
+        return _NUDGE_ENDED
+    return f"{_NUDGE_DEADLINE.format(minutes=max(1, round(seconds_left / 60)))}\n{nudge}"
 
 
 def prompt_versions() -> dict[str, str]:

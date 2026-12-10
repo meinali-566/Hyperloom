@@ -177,7 +177,9 @@ async def rig(tmp_path):
         toolbox_blackboard=LocalBlackboard(tmp_path / "blackboard", Writer(Role.TOOLBOX, "toolbox")),
     )
 
-    def session(command=AgentCommand("claude", "claude"), runner=None, **overrides) -> AgentSession:
+    def session(
+        command=AgentCommand("claude", "claude"), runner=None, task=BranchTask("leads: fp8 KV cache"), **overrides
+    ) -> AgentSession:
         setup = AgentSetup(
             command=command,
             role="You are a long-running optimization specialist.",
@@ -191,7 +193,7 @@ async def rig(tmp_path):
             **overrides,
         )
         place = BranchPlace(rig.worktree, blackboard, rig.workspace)
-        return AgentSession(SessionStart(BRANCH, root, 2, BranchTask("leads: fp8 KV cache")), setup, place)
+        return AgentSession(SessionStart(BRANCH, root, 2, task), setup, place)
 
     rig.session = session
     return rig
@@ -408,6 +410,29 @@ async def test_idle_turns_in_a_row_with_nothing_running_end_the_session_idle_wit
     assert len(rig.runner.sent) == IDLE_TURNS - 1
     assert all("nothing new for your branch" in text for text in rig.runner.sent)
     assert (rig.runner.cancelled, rig.runner.collected) == ([1], [1])
+
+
+async def test_the_nudge_of_a_branch_near_its_deadline_says_how_long_is_left_and_past_it_asks_for_no_test(rig):
+    await rig.toolbox_blackboard.write_request(request("r0", intent(BRANCH, rig.root)))
+    await rig.toolbox_blackboard.write_result(result("r0"))
+    rig.clock.now = time.time()
+    task = BranchTask("leads: fp8 KV cache", deadline=rig.clock.now + 9 * 60)
+    session = rig.session(nudge_waits_s=NO_WAITS, task=task)
+    running = asyncio.create_task(session.run())
+    await _until(lambda: len(rig.runner.specs) == 1, "the launch")
+
+    _end_turn(rig)
+    await _until(lambda: len(rig.runner.sent) == 1, "the nudge with nine minutes left")
+    rig.clock.now = task.deadline + 30.0
+    _end_turn(rig)
+    await _until(lambda: len(rig.runner.sent) == 2, "the nudge past the deadline")
+    await session.stop()
+    await asyncio.gather(running, return_exceptions=True)
+
+    near, past = rig.runner.sent
+    assert near.startswith("Your branch's exploration ends in about 9 min") and "nothing new for your branch" in near
+    assert "your branch's exploration has ended" in past and "submit and resubmit nothing" in past
+    assert "and test it" not in past
 
 
 async def test_the_nudge_of_a_session_whose_server_runs_under_no_profiler_asks_for_no_profile(rig):

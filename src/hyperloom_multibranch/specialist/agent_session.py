@@ -585,11 +585,19 @@ class AgentSession:
             try:
                 await self._setup.runner.send(
                     handle,
-                    self._setup.command.message(message or nudge_message(profiled=self._setup.profiled)).encode(),
+                    self._setup.command.message(message or self._nudge()).encode(),
                 )
             except AgentEnded:
                 return await self._setup.runner.poll(handle)
             sent += 1
+
+    def _nudge(self) -> str:
+        """The nudge of a turn that ended with nothing running and nothing new, with how long the branch's exploration
+        still runs when the branch was started with a deadline: near it the toolbox refuses every test, and a nudge
+        that asked for one would have the specialist submit a refused test again."""
+        deadline = self._start.task.deadline
+        left = deadline - self._setup.clock() if deadline else None
+        return nudge_message(profiled=self._setup.profiled, seconds_left=left)
 
     async def _idle_end(self, handle: AgentHandle, launch: _Launch, quiet: int) -> SessionIdle:
         """End the CLI whose model ended ``quiet`` turns in a row with nothing to test, keeping its conversation for
