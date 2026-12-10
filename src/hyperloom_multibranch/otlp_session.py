@@ -61,6 +61,10 @@ log = logging.getLogger(__name__)
 #: The branch whose tests are the session's own: they hang from the phase they were asked in, not from a branch span.
 INTEGRATION_BRANCH = "integration"
 STAGE_SWEEP = "sweep"
+#: How a launch of a specialist's CLI ended when the CLI itself did not say (``hyperloom.agent_run.state``): the
+#: scheduler stopped its branch; its model kept finding nothing to test; or the launch itself failed.
+RUN_STOPPED, RUN_IDLE, RUN_FAILED = "stopped", "idle", "failed"
+_RUN_LOST = "lost"
 _PHASE = "phase"
 #: The lineage events a branch span starts and ends at; every other one is a point on it.
 _BRANCH_OPENS = frozenset({"open", "split", "reopen"})
@@ -77,6 +81,9 @@ _SAFE_VALUE_CHARS = "-._~:/@+"
 
 __all__ = [
     "INTEGRATION_BRANCH",
+    "RUN_FAILED",
+    "RUN_IDLE",
+    "RUN_STOPPED",
     "STAGE_SWEEP",
     "AgentRun",
     "SessionTrace",
@@ -696,7 +703,14 @@ class SessionTrace:
             owner = self._branches.get(str(opened.attributes.get("hyperloom.branch")))
             if owner is not None:
                 owner.last = max(owner.last, end)
-            failed = state == "lost" or bool(returncode and not timed_out)
+            failed = state in (_RUN_LOST, RUN_FAILED) or bool(returncode and not timed_out)
+            error = None
+            if failed:
+                error = (
+                    "the launch failed before its CLI ended"
+                    if state == RUN_FAILED
+                    else f"the CLI ended {state or 'badly'} (return code {returncode})"
+                )
             self._send(
                 f"agent run · {opened.attributes['hyperloom.branch']}",
                 opened.span_id,
@@ -709,7 +723,7 @@ class SessionTrace:
                     "hyperloom.agent_run.returncode": returncode,
                     "hyperloom.agent_run.timed_out": timed_out,
                 },
-                f"the CLI ended {state or 'badly'} (return code {returncode})" if failed else None,
+                error,
             )
 
     # the end ---------------------------------------------------------------------------------------------------

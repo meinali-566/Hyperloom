@@ -449,10 +449,22 @@ class AgentSession:
         clock, started = self._setup.clock, self._setup.clock()
         self._recorded, self._launch_resumed = {}, launch.resumed
         turns = launch.turns = TurnLog(self._place.workspace / PROCESS_LOG_NAME)
-        handle = self._handle = await self._setup.runner.launch(spec)
-        self._adopt(handle, spec.argv)
-        status = await self._converse(handle, launch)
-        traced.end(status.state, status.returncode, status.timed_out)
+        # The launch's span ends when the launch does, however this leaves: its branch's stop cancels this task while
+        # it waits on the CLI, and an idle session leaves by raising.
+        ended: tuple[str, int | None, bool] = (otlp_session.RUN_FAILED, None, False)
+        try:
+            handle = self._handle = await self._setup.runner.launch(spec)
+            self._adopt(handle, spec.argv)
+            status = await self._converse(handle, launch)
+            ended = (status.state, status.returncode, status.timed_out)
+        except SessionIdle:
+            ended = (otlp_session.RUN_IDLE, None, False)
+            raise
+        except asyncio.CancelledError:
+            ended = (otlp_session.RUN_STOPPED, None, False)
+            raise
+        finally:
+            traced.end(*ended)
         if self._handle is not handle:
             return None
         self._handle = None
